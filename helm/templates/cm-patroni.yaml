@@ -1,0 +1,84 @@
+---
+kind: ConfigMap
+apiVersion: v1
+metadata:
+  name: {{ include "patroni.fullname" . }}-config
+  labels:
+    app.kubernetes.io/release: {{ .Release.Name }}
+    app.kubernetes.io/instance: {{ include "patroni.fullname" . }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+data:
+  patroni.yml: |
+      scope: {{ .Values.patroni.clusterName }}
+      name: {{ .Values.patroni.nodeName }}
+      namespace: {{ .Values.patroni.config.namespace }}
+      log:
+        {{- range $k,$v := .Values.patroni.config.log }}
+        {{ $k }}: {{ quote $v }}
+        {{- end }}
+      tags:
+        {{- range $k,$v := .Values.patroni.config.tags }}
+        {{- if or ( eq (lower ( $v | toString ))  "true") ( eq (lower ( $v | toString ))  "false") }}
+        {{ $k }}: {{ $v }}
+        {{- else }}
+        {{ $k }}: {{ quote $v }}
+        {{- end }}
+        {{- end }}
+      watchdog:
+        {{- range $k,$v := .Values.patroni.config.watchdog }}
+        {{- if or ( eq (lower ( $v | toString ))  "true") ( eq (lower ( $v | toString ))  "false") }}
+        {{ $k }}: {{ $v }}
+        {{- else }}
+        {{ $k }}: {{ quote $v }}
+        {{- end }}
+        {{- end }}
+      restapi:
+        listen: 0.0.0.0:{{ .Values.patroni.patroniPort }}
+        connect_address: {{ .Values.patroni.LoadBalancer.externalip }}:{{ .Values.patroni.patroniPort }}
+        authentication:
+          username: {{ .Values.patroni.restapi.authentication.user }}
+        {{- range $k,$v := .Values.patroni.restapi.config }}
+        {{ $k }}: {{ quote $v }}
+        {{- end }}
+      consul:
+        host: localhost:8500
+        scheme: http
+        token: ''
+        dc: {{ quote .Values.patroni.consul.config.datacenter }}
+        register_service: true
+      bootstrap:
+        dcs:
+        {{- range $k,$v := .Values.patroni.config.bootstrap.dcs }}
+          {{- if eq $k "postgresql"}}
+          postgresql:
+            {{- range $kp,$vp := $v }}
+            {{- if eq $kp "recovery_conf"}}
+            recovery_conf: {{ toYaml $.Values.patroni.config.bootstrap.dcs.postgresql.recovery_conf | nindent 14 }}
+            {{- else if eq $kp "parameters"}}
+            parameters: {{ toYaml $.Values.patroni.config.bootstrap.dcs.postgresql.parameters | nindent 14 }}
+            {{- else if eq $kp "pg_hba" }}
+            pg_hba: {{ toYaml $.Values.patroni.config.bootstrap.dcs.postgresql.pg_hba | nindent 14 }}
+            {{- else }}
+            {{ $kp }}: {{ $vp }}
+            {{- end }}
+            {{- end }}
+          {{- else }}
+          {{ $k }}: {{ $v }}
+          {{- end }}
+        {{- end }}
+      postgresql:
+        listen: 0.0.0.0:{{ $.Values.patroni.pgPort }}
+        connect_address: {{ $.Values.patroni.LoadBalancer.externalip }}:{{ $.Values.patroni.pgPort }}
+      {{- range $k,$v := .Values.patroni.config.postgresql }}
+        {{- if eq $k "authentication" }}
+        authentication: {{ toYaml $.Values.patroni.config.postgresql.authentication | nindent 10 }}
+        {{- else if eq $k "basebackup" }}
+        basebackup: {{ toYaml $.Values.patroni.config.postgresql.basebackup | nindent 10 }}
+        {{- else if eq $k "parameters"}}
+        parameters: {{ toYaml $.Values.patroni.config.postgresql.parameters | nindent 10 }}
+        {{- else if or ( eq (lower ( $v | toString ))  "true") ( eq (lower ( $v | toString ))  "false") }}
+        {{ $k }}: {{ $v }}
+        {{- else }}
+        {{ $k }}: {{ quote $v }}
+        {{- end }}
+      {{- end }}

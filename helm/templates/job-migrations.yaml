@@ -1,0 +1,89 @@
+---
+{{- $ip := .Values.patroni.LoadBalancer.externalip }}
+kind: ConfigMap
+apiVersion: v1
+metadata:
+  name: {{ include "patroni.fullname" . }}-migrations
+  labels:
+    app.kubernetes.io/release: {{ .Release.Name }}
+    app.kubernetes.io/instance: {{ include "patroni.fullname" . }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+  annotations:
+    "helm.sh/hook": "post-install,post-upgrade"
+    "helm.sh/hook-delete-policy": "before-hook-creation,hook-succeeded"
+    "helm.sh/hook-weight": "1"
+    "helm.sh/hook-delete-timeout": "35"
+data:
+  script.sh: |
+      #!/bin/bash
+      echo "*:*:*:$PG_USER:$PG_PASSWORD" > ~/.pgpass;
+      chmod 600 ~/.pgpass;
+
+      echo $(psql -U $PG_USER -h {{ $ip }} -d postgres -c 'SELECT pg_is_in_recovery()::text;') | grep false;
+      comp_val=$?;
+      if [[ $comp_val -eq 0 ]]; then
+      ### check if livenessprobe role exist, than if not exist we will create role
+      psql -U $PG_USER -h {{ $ip }} -d postgres -tc "SELECT 1 FROM pg_user WHERE usename = 'livenessprobe'"  | grep -q 1 \
+      || psql -U $PG_USER -h {{ $ip }} -d postgres -c "CREATE ROLE livenessprobe WITH LOGIN NOCREATEDB NOCREATEROLE;" \
+      && echo "created livenessprobe role"
+      ############################################################################
+      ### check if monitoring role exist, than if not exist we will create role and grant pg_monitor role
+      psql -U $PG_USER -h {{ $ip }} -d postgres -tc "SELECT 1 FROM pg_user WHERE usename = 'monitoring'"  | grep -q 1 \
+      || psql -U $PG_USER -h {{ $ip }} -d postgres -c "CREATE ROLE monitoring WITH LOGIN NOCREATEDB NOCREATEROLE;" \
+      && echo "created monitoring role"
+      ### Check if monitoring inherit pg_monitor role;
+      psql -U $PG_USER -h {{ $ip }} -d postgres -tc "SELECT pg_has_role('monitoring', 'pg_monitor', 'MEMBER')::text;"  | grep -q true \
+      || psql -U $PG_USER -h {{ $ip }} -d postgres -c "GRANT pg_monitor TO monitoring;" \
+      && echo "GRANT pg_monitor TO monitoring"
+      ############################################################################
+      {{- if .Values.migrations }}
+      {{- range .Values.migrations }}
+      ### TODO
+      {{- end }}
+      {{- end }}
+      fi
+      sleep 15;
+---
+kind: Job
+apiVersion: batch/v1
+metadata:
+  name: {{ include "patroni.fullname" . }}-migrations
+  labels:
+    app.kubernetes.io/release: {{ .Release.Name }}
+    app.kubernetes.io/instance: {{ include "patroni.fullname" . }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+  annotations:
+    "helm.sh/hook": "post-install,post-upgrade"
+    "helm.sh/hook-delete-policy": "before-hook-creation,hook-succeeded"
+    "helm.sh/hook-weight": "2"
+    "helm.sh/hook-delete-timeout": "24"
+spec:
+  template:
+    spec:
+      ttlSecondsAfterFinished: 25
+      restartPolicy: OnFailure
+      containers:
+      - name: migrations
+        image: "{{ .Values.patroni.image }}"
+        imageTag: "{{ .Values.patroni.imageTag }}"
+        env:
+          - name: PG_USER
+            value: "{{ .Values.patroni.config.postgresql.authentication.superuser.username }}"
+          - name: PG_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: {{ include "patroni.fullname" . }}-patroni
+                key: superuser_password
+        volumeMounts:
+        - name: migrations
+          mountPath: /var/lib/pgsql/
+        command: ["/bin/bash"]
+        args:
+          - /var/lib/pgsql/script.sh
+      volumes:
+        - name: migrations
+          configMap:
+            name: {{ include "patroni.fullname" . }}-migrations
+            items:
+            - key: script.sh
+              path: script.sh

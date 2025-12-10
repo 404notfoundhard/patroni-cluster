@@ -1,0 +1,28 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "patroni.fullname" . }}-consul-config
+  labels:
+    app.kubernetes.io/release: {{ .Release.Name }}
+    app.kubernetes.io/instance: {{ include "patroni.fullname" . }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+data:
+  consul-base.json: |
+        {
+          "data_dir": "/var/lib/consul",
+          "disable_update_check": true,
+          "server": false,
+          "bootstrap": false,
+          "client_addr": "0.0.0.0",
+          "bind_addr": "0.0.0.0",
+          "encrypt_verify_incoming": true,
+          "encrypt_verify_outgoing": true,
+          "enable_local_script_checks": false,
+          "ports":{
+            "serf_lan": 8312,
+            "dns":-1,
+            "http": 8500
+          }
+        }
+  consul-conf.json: | {{ toPrettyJson .Values.patroni.consul.config | nindent 8 }}

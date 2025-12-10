@@ -1,0 +1,57 @@
+---
+kind: Service
+apiVersion: v1
+metadata:
+  name: {{ include "patroni.fullname" . }}-external
+  labels:
+    app.kubernetes.io/name: {{ include "patroni.name" . }}
+    app.kubernetes.io/instance: {{ include "patroni.fullname" . }}
+    app.kubernetes.io/release: {{ .Release.Name }}
+  annotations:
+  {{- if .Values.patroni.LoadBalancer.annotations }}
+  {{- toYaml .Values.patroni.LoadBalancer.annotations | nindent 4 }}
+  {{- end }}
+    io.cilium/lb-ipam-ips: {{ .Values.patroni.LoadBalancer.externalip | quote }}
+spec:
+  type: LoadBalancer
+  publishNotReadyAddresses: True
+  ports:
+    - name: pg ## cross dc replication and basebackup
+      protocol: TCP
+      port: 5432
+      targetPort: pg
+    - name: patroni
+      protocol: TCP
+      port: 8008
+      targetPort: patroni
+    {{- if .Values.patroni.metrics.enabled }}
+    - port: {{ .Values.patroni.metrics.port | default "9187" }}
+      targetPort: pg-exporter
+      protocol: TCP
+      name: pg-exporter
+    {{- end }}
+  selector:
+    app.kubernetes.io/name: {{ include "patroni.name" . }}
+    app.kubernetes.io/release: {{ .Release.Name }}
+    app.kubernetes.io/instance: {{ include "patroni.fullname" . }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "patroni.fullname" . }}-postgres
+  labels:
+    app.kubernetes.io/name: {{ include "patroni.name" . }}
+    app.kubernetes.io/instance: {{ include "patroni.fullname" . }}
+    app.kubernetes.io/release: {{ .Release.Name }}
+spec:
+  type: ClusterIP
+  publishNotReadyAddresses: False
+  ports:
+    - name: pg
+      protocol: TCP
+      port: 5432
+      targetPort: pg
+  selector:
+    app.kubernetes.io/name: {{ include "patroni.name" . }}
+    app.kubernetes.io/release: {{ .Release.Name }}
+    app.kubernetes.io/instance: {{ include "patroni.fullname" . }}

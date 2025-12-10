@@ -1,0 +1,281 @@
+# fullnameOverride: test
+
+debug:
+  enabled: false
+
+## Main pod
+patroni:
+### SideCar ###
+  consul:
+    image: hashicorp/consul
+    imageTag: 1.21
+    resources:
+      limits:
+        cpu: 500m
+        memory: 256Mi
+      requests:
+        cpu: 100m
+        memory: 64Mi
+    consulPort: "8500"
+    # consulSerfPort: "8312" hardcoded, used hostPort
+    secret:
+      encrypt: "x/GJQL1JWwT+LXAVyds+2Z6G502/2SsdasadSIwykjg="
+    config:
+      datacenter: "dev"
+      retry_join: ["10.0.0.1", "10.0.0.2", "10.0.0.3"]
+      domain: "domain.local"
+      log_level: "INFO"
+###############
+
+  ## hardcoded, now only one instance, useless env, only for view
+  replicas: 1
+  ##
+
+  # https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#affinity-and-anti-affinity
+  # affinity:
+
+  resources: {}
+  #   requests:
+  #     cpu: 1
+  #     memory: 1Gi
+  #   limits:
+  #     cpu: 2
+  #     memory: 4Gi
+
+  ## TODO:
+  # certs:
+  #   ssl: off
+  #   ssl_ca_file:
+  #   ssl_cert_file:
+  #   ssl_key_file:
+
+
+  image: some/patroni/image
+  imageTag: 0.1.1
+  imagePullPolicy: "IfNotPresent"
+
+  podManagementPolicy: "Parallel"
+  updateStrategy: "RollingUpdate"
+
+  clusterName: testcluster
+  nodeName: pg01
+  pgPort: "5432"
+  patroniPort: "8008"
+
+  sharedMemory:
+    useMount: true
+
+  persistentVolumeClaim:
+    enabled: true
+    accessModes:
+      - "ReadWriteOnce"
+    # storageClassName: ""
+    storage: "25Gi"
+
+  ### https://patroni.readthedocs.io/en/latest/yaml_configuration.html#rest-api
+  restapi:
+    authentication:
+      user: patroni-api-user
+      password: secret-pass
+    config: {}
+
+  secrets:
+    superuser:
+      password: "passs-su"
+    replication:
+      password: "passs-repl"
+    rewind:
+      password: "passs-rewind"
+
+  config:
+    namespace: /service
+    watchdog:
+      mode: false
+    tags:
+      nofailover: false
+      clonefrom: false
+      noloadbalance: false
+      nosync: false
+    log:
+      level: CRITICAL
+    bootstrap:
+      dcs:
+        ttl: 20
+        loop_wait: 4
+        retry_timeout: 5
+        synchronous_mode: on
+        synchronous_mode_strict: false
+        synchronous_node_count: 1
+        member_slots_ttl: 5min
+        maximum_lag_on_syncnode: "10485760"
+        maximum_lag_on_failover: "10485760"
+        postgresql:
+          use_pg_rewind: true
+          use_slots: true
+          recovery_conf:
+            recovery_target_timeline: "latest"
+          parameters:
+            archive_mode: 'off'
+            archive_timeout: 1800s
+            wal_level: replica
+            recovery_target_timeline: 'latest'
+            max_wal_senders: '5'
+            wal_keep_size: 8GB
+            min_wal_size: 1GB
+            max_wal_size: 2GB
+            max_replication_slots: '5'
+            hot_standby: 'on'
+            wal_log_hints: 'on'
+            max_connections: '2000'
+            shared_preload_libraries: pg_stat_statements
+            max_prepared_transactions: '1000'
+            max_locks_per_transaction: '2000'
+            shared_buffers: 2GB
+            effective_cache_size: 1GB
+            maintenance_work_mem: 2GB
+            work_mem: 2GB
+            synchronous_commit: remote_apply
+            checkpoint_completion_target: '0.7'
+            wal_buffers: 16MB
+            default_statistics_target: '100'
+            random_page_cost: '1.1'
+            effective_io_concurrency: '200'
+            max_worker_processes: '8'
+            max_parallel_workers_per_gather: '4'
+            max_parallel_workers: '8'
+            autovacuum: 'True'
+            autovacuum_analyze_scale_factor: '0.05'
+            autovacuum_analyze_threshold: '2000'
+            autovacuum_freeze_max_age: '2000000000'
+            autovacuum_max_workers: '3'
+            autovacuum_multixact_freeze_max_age: '2000000000'
+            autovacuum_naptime: 10s
+            autovacuum_vacuum_cost_delay: '0'
+            autovacuum_vacuum_scale_factor: '0.02'
+            autovacuum_vacuum_threshold: '1000'
+            autovacuum_work_mem: 2GB
+            log_autovacuum_min_duration: 8s
+            idle_in_transaction_session_timeout: 10min
+            vacuum_cost_delay: '0'
+            vacuum_cost_limit: '200'
+            vacuum_cost_page_dirty: '20'
+            vacuum_cost_page_hit: '1'
+            vacuum_cost_page_miss: '10'
+            vacuum_defer_cleanup_age: '0'
+            vacuum_freeze_min_age: '5000000'
+            vacuum_freeze_table_age: '150000000'
+            vacuum_multixact_freeze_min_age: '5000000'
+            vacuum_multixact_freeze_table_age: '150000000'
+            track_counts: 'True'
+          pg_hba:
+          - host replication all 0.0.0.0/0 md5
+          - host all all 0.0.0.0/0 md5
+      initdb:
+      - encoding: UTF8
+      - data-checksums
+    postgresql:
+      use_unix_socket: false
+      bin_dir: /opt/pg/bin/
+      data_dir: /var/lib/pgsql/data
+      config_dir: /var/lib/pgsql/data
+      basebackup:
+        checkpoint: fast
+      authentication:
+        superuser:
+          username: patroni_admin
+        replication:
+          username: patroni_replication
+        rewind:
+          username: patroni_rewind
+      parameters:
+        unix_socket_directories: /tmp
+      #   logging_collector: 'off'
+      #   log_destination: stderr
+      #   log_line_prefix: '%h - [%t] <app: %a | user: %u | db: %d> '
+      #   log_min_messages: warning
+      #   log_min_error_statement: error
+      #   log_min_duration_statement: 500ms
+      #   log_checkpoints: 'false'
+      #   log_connections: 'off'
+      #   log_disconnections: 'off'
+      #   log_duration: 'off'
+      #   log_error_verbosity: terse
+      #   log_hostname: 'off'
+      #   log_statement: none
+      #   log_lock_waits: 'true'
+      #   log_temp_files: '0'
+      #   log_replication_commands: 'off'
+      #   log_rotation_size: 800MB
+      #   log_timezone: UTC
+      #   log_parser_stats: 'false'
+      #   log_planner_stats: 'false'
+      #   log_executor_stats: 'false'
+      #   log_statement_stats: 'false'
+
+  metrics:
+    enabled: false
+    exporter:
+      image:
+        pullPolicy: IfNotPresent
+        tag: v0.12.1
+        repository: prometheuscommunity/postgres-exporter
+      port: 9187
+      resources:
+        requests:
+          cpu: 500m
+          memory: 1Gi
+        limits:
+          cpu: 1
+          memory: 1Gi
+      conf:
+        endpoint: /metrics
+        auto_discover_databases:
+        disable_settings_metrics:
+        disable_default_metrics:
+      queries: |
+        some string
+    serviceMonitor:
+      enabled: false
+      interval: "10s"
+      additionalLabels: {}
+      prometheusSelector:
+        service-monitor: "true"
+      # jobLabel:
+      selector:
+      namespace:
+      interval:
+      scrapeTimeout:
+      relabelings:
+      metricRelabelings:
+      honorLabels:
+
+  # affinity:
+  #   NodeAffinityCustom: {}
+  #   preset: "required"
+
+
+  LoadBalancer: {}
+    # externalip: 172.16.60.81 ## transform to annotation io.cilium/lb-ipam-ips
+    # annotations:
+    #   io.cilium/lb-ipam-sharing-cross-namespace: '*'
+    #   io.cilium/lb-ipam-sharing-key: "patroni"
+
+  # livenessProbe:
+  #   exec:
+  #     command: ["pg_isready","-U", "livenessprobe", "-d", "postgres"]
+  #   initialDelaySeconds: 60
+  #   periodSeconds: 10
+  #   failureThreshold: 3
+  #   timeoutSeconds: 1
+  # readinessProbe:
+  #   exec:
+  #     command: ["pg_isready","-U", "livenessprobe", "-d", "postgres"]
+  #   initialDelaySeconds: 15
+  #   periodSeconds: 15
+  #   failureThreshold: 10
+  #   timeoutSeconds: 2
+  # startupProbe:
+  #   exec:
+  #     command: ["pg_isready","-U", "livenessprobe", "-d", "postgres"]
+  #   failureThreshold: 90
+  #   periodSeconds: 2

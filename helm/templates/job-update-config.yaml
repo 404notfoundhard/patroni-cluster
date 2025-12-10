@@ -1,0 +1,36 @@
+kind: Job
+apiVersion: batch/v1
+metadata:
+  name: {{ include "patroni.fullname" . }}-update-config
+  labels:
+    app.kubernetes.io/release: {{ .Release.Name }}
+    app.kubernetes.io/instance: {{ include "patroni.fullname" . }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+  annotations:
+    "helm.sh/hook": "post-install,post-upgrade"
+    "helm.sh/hook-delete-policy": "before-hook-creation,hook-succeeded"
+    "helm.sh/hook-weight": "0"
+spec:
+  template:
+    spec:
+      ttlSecondsAfterFinished: 25
+      restartPolicy: OnFailure
+      containers:
+        - name: update-config
+          image: "curlimages/curl"
+          imageTag: 8.15.0
+          env:
+            - name: PATRONI_RESTAPI_USER
+              value: "{{ .Values.patroni.restapi.authentication.user }}"
+            - name: PATRONI_RESTAPI_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "patroni.fullname" . }}-patroni
+                  key: restapi_password
+          command: ["/bin/sh"]
+          args:
+          - '-c'
+          - |
+            /usr/bin/curl --connect-timeout 30 --include --request PATCH --data \
+            {{ .Values.patroni.config.bootstrap.dcs | toJson | quote }} \
+            "http://{{ .Values.patroni.LoadBalancer.externalip }}:{{ .Values.patroni.patroniPort }}/config" -u $PATRONI_RESTAPI_USER:$PATRONI_RESTAPI_PASSWORD;

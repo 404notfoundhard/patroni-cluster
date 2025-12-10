@@ -1,0 +1,37 @@
+{{ if and (.Values.patroni.metrics.enabled) (.Values.patroni.metrics.serviceMonitor.enabled)}}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "patroni.name" . }}
+  labels: {{.Values.patroni.metrics.serviceMonitor.prometheusSelector | toYaml | nindent 4 }}
+    app.kubernetes.io/name: {{ include "patroni.name" . }}
+    app.kubernetes.io/instance: {{ include "patroni.fullname" . }}
+spec:
+  endpoints:
+  - interval: {{ .Values.patroni.metrics.serviceMonitor.interval }}
+    {{- if .Values.patroni.metrics.serviceMonitor.scrapeTimeout }}
+    scrapeTimeout: {{ .Values.patroni.metrics.serviceMonitor.scrapeTimeout }}
+    {{- end }}
+    path: {{ .Values.patroni.metrics.exporter.conf.endpoint }}
+    port: pg-exporter
+    {{- if .Values.patroni.metrics.serviceMonitor.relabelings }}
+    relabelings: {{ .Values.patroni.metrics.serviceMonitor.relabelings | toYaml | nindent 6 }}
+    {{- end }}
+  - interval: {{ .Values.patroni.metrics.serviceMonitor.interval }}
+    {{- if .Values.patroni.metrics.serviceMonitor.scrapeTimeout }}
+    scrapeTimeout: {{ .Values.patroni.metrics.serviceMonitor.scrapeTimeout }}
+    {{- end }}
+    path: {{ .Values.patroni.metrics.exporter.conf.endpoint }}
+    port: patroni
+    {{- if .Values.patroni.metrics.serviceMonitor.relabelings }}
+    relabelings: {{ .Values.patroni.metrics.serviceMonitor.relabelings | toYaml | nindent 6 }}
+    {{- end }}
+  namespaceSelector:
+    matchNames:
+    - {{ .Release.Namespace }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "patroni.name" . }}
+      app.kubernetes.io/release: {{ .Release.Name }}
+      app.kubernetes.io/instance: {{ include "patroni.fullname" . }}
+{{- end }}
